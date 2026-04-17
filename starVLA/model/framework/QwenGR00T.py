@@ -185,22 +185,22 @@ class Qwen_GR00T(baseframework):
 
 if __name__ == "__main__":
     from omegaconf import OmegaConf
-    import debugpy
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config_yaml", type=str, default="./examples/Robotwin/train_files/starvla_cotrain_robotwin.yaml", help="Path to YAML config")
+    parser.add_argument("--config_yaml", type=str, default="./examples/LIBERO/train_files/starvla_cotrain_libero.yaml", help="Path to YAML config")
+    parser.add_argument("--base_vlm", type=str, default=None, help="Override base_vlm path")
     args, clipargs = parser.parse_known_args()
 
-    debugpy.listen(("0.0.0.0", 10092))
-    print("🔍 Rank 0 waiting for debugger attach on port 10092...")
-    debugpy.wait_for_client()
-    args.config_yaml = "examples/MultiRobot/train_files/starvla_cotrain_multiRobot.yaml"
     cfg = OmegaConf.load(args.config_yaml)
-    # try get model
-    # cfg.framework.action_model.action_hidden_dim = 2048
 
-    # cfg.framework.qwenvl.base_vlm = "./playground/Pretrained_models/Florence-2-large"
-    
+    # Allow CLI override; fall back to Qwen3-VL-4B-Instruct if the configured model is missing
+    if args.base_vlm:
+        cfg.framework.qwenvl.base_vlm = args.base_vlm
+    else:
+        import os
+        resolved = os.path.abspath(cfg.framework.qwenvl.base_vlm)
+        if not os.path.isdir(resolved):
+            cfg.framework.qwenvl.base_vlm = "./playground/Pretrained_models/Qwen3-VL-4B-Instruct"
 
     model: Qwen_GR00T = Qwen_GR00T(cfg)
     print(model)

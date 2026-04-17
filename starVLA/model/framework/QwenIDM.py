@@ -89,18 +89,25 @@ class Qwen_IDM(baseframework):
         self, input_ids, attention_mask, pixel_values, image_grid_thw
     ):
         """
-        Replicate the embedding fusion logic from Qwen2_5_VLModel.forward():
+        Replicate the embedding fusion logic from Qwen3VLModel.forward():
         text embedding + ViT encoding + masked_scatter to merge vision tokens.
 
         Returns:
             inputs_embeds: (B, T, D) — fused text + vision embeddings
-            image_embeds: tuple of tensors — raw ViT features per image
+            image_embeds: tuple of tensors — raw ViT features per image (one tensor per image)
+            deepstack_image_embeds: list of tensors — deepstack features from ViT layers
+            visual_pos_masks: (B, T) bool tensor — True at visual token positions
         """
         inputs_embeds = self._qwen_vl_model.get_input_embeddings()(input_ids)
 
         image_embeds = None
+        deepstack_image_embeds = None
+        visual_pos_masks = None
         if pixel_values is not None:
-            image_embeds = self._qwen_vl_model.get_image_features(pixel_values, image_grid_thw)
+            # Qwen3-VL returns (per-image-embeds-tuple, deepstack-list)
+            image_embeds, deepstack_image_embeds = self._qwen_vl_model.get_image_features(
+                pixel_values, image_grid_thw
+            )
             image_embeds_cat = torch.cat(image_embeds, dim=0).to(
                 device=inputs_embeds.device, dtype=inputs_embeds.dtype
             )
@@ -108,8 +115,9 @@ class Qwen_IDM(baseframework):
                 input_ids, inputs_embeds=inputs_embeds, image_features=image_embeds_cat
             )
             inputs_embeds = inputs_embeds.masked_scatter(image_mask, image_embeds_cat)
+            visual_pos_masks = image_mask[..., 0]
 
-        return inputs_embeds, image_embeds
+        return inputs_embeds, image_embeds, deepstack_image_embeds, visual_pos_masks
 
     def _extend_with_query_tokens(self, inputs_embeds, attention_mask, input_ids, image_grid_thw):
         """
@@ -187,7 +195,8 @@ class Qwen_IDM(baseframework):
         pixel_values = future_qwen_inputs["pixel_values"]
         image_grid_thw = future_qwen_inputs["image_grid_thw"]
 
-        image_embeds = self._qwen_vl_model.get_image_features(pixel_values, image_grid_thw)
+        # Qwen3-VL returns (per-image-embeds-tuple, deepstack-list); discard deepstack here
+        image_embeds, _ = self._qwen_vl_model.get_image_features(pixel_values, image_grid_thw)
         return self._pool_image_embeds_by_batch(image_embeds, future_images_batch)
 
     # ------------------------------------------------------------------
@@ -227,8 +236,10 @@ class Qwen_IDM(baseframework):
 
         with torch.autocast("cuda", dtype=torch.bfloat16):
             # ---- Step 2: Embedding fusion (text + ViT merge) ----
-            inputs_embeds, image_embeds = self._get_fused_embeds_and_vit_features(
-                input_ids, attention_mask, pixel_values, image_grid_thw
+            inputs_embeds, image_embeds, deepstack_image_embeds, visual_pos_masks = (
+                self._get_fused_embeds_and_vit_features(
+                    input_ids, attention_mask, pixel_values, image_grid_thw
+                )
             )
 
             # z_t: pooled current ViT features for action conditioning
@@ -241,6 +252,15 @@ class Qwen_IDM(baseframework):
                 )
             )
 
+            # Extend visual_pos_masks with False for query token positions
+            if visual_pos_masks is not None:
+                query_vis_mask = torch.zeros(
+                    B, self.num_query_tokens, dtype=visual_pos_masks.dtype, device=visual_pos_masks.device
+                )
+                visual_pos_masks_ext = torch.cat([visual_pos_masks, query_vis_mask], dim=1)
+            else:
+                visual_pos_masks_ext = None
+
             # ---- Step 4: Forward through language model ----
             outputs = self._qwen_vl_model.language_model(
                 input_ids=None,
@@ -249,6 +269,8 @@ class Qwen_IDM(baseframework):
                 inputs_embeds=inputs_embeds_ext,
                 output_hidden_states=True,
                 return_dict=True,
+                visual_pos_masks=visual_pos_masks_ext,
+                deepstack_visual_embeds=deepstack_image_embeds,
             )
 
             # ---- Step 5: Extract query token hidden states ----
@@ -340,8 +362,10 @@ class Qwen_IDM(baseframework):
 
         with torch.autocast("cuda", dtype=torch.bfloat16):
             # Embedding fusion
-            inputs_embeds, image_embeds = self._get_fused_embeds_and_vit_features(
-                input_ids, attention_mask, pixel_values, image_grid_thw
+            inputs_embeds, image_embeds, deepstack_image_embeds, visual_pos_masks = (
+                self._get_fused_embeds_and_vit_features(
+                    input_ids, attention_mask, pixel_values, image_grid_thw
+                )
             )
             z_t_pooled = self._pool_image_embeds_by_batch(image_embeds, batch_images)
 
@@ -352,6 +376,15 @@ class Qwen_IDM(baseframework):
                 )
             )
 
+            # Extend visual_pos_masks with False for query token positions
+            if visual_pos_masks is not None:
+                query_vis_mask = torch.zeros(
+                    B, self.num_query_tokens, dtype=visual_pos_masks.dtype, device=visual_pos_masks.device
+                )
+                visual_pos_masks_ext = torch.cat([visual_pos_masks, query_vis_mask], dim=1)
+            else:
+                visual_pos_masks_ext = None
+
             outputs = self._qwen_vl_model.language_model(
                 input_ids=None,
                 position_ids=position_ids_ext,
@@ -359,6 +392,8 @@ class Qwen_IDM(baseframework):
                 inputs_embeds=inputs_embeds_ext,
                 output_hidden_states=False,
                 return_dict=True,
+                visual_pos_masks=visual_pos_masks_ext,
+                deepstack_visual_embeds=deepstack_image_embeds,
             )
 
             # Predicted future visual state

@@ -2,6 +2,7 @@
 # Licensed under the MIT License, Version 1.0 (the "License"); 
 # Implemented by [Jinhui YE / HKUST University] in [2025].
 
+import os
 import torch
 from typing import Optional, List
 from transformers.modeling_outputs import CausalLMOutputWithPast
@@ -53,6 +54,9 @@ class _QWen3_VL_Interface(nn.Module):
 
         qwenvl_config = config.framework.get("qwenvl", {})
         model_id = qwenvl_config.get("base_vlm", "Qwen/Qwen3-VL-4B-Instruct")
+        # Convert relative local paths to absolute so huggingface_hub validation passes
+        if model_id.startswith("./") or model_id.startswith("../"):
+            model_id = os.path.abspath(model_id)
         attn_implementation = qwenvl_config.get("attn_implementation", "sdpa")
 
         model = Qwen3VLForConditionalGeneration.from_pretrained(

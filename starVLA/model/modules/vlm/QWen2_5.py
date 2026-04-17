@@ -2,6 +2,7 @@
 # Licensed under the MIT License, Version 1.0 (the "License"); 
 # Implemented by [Jinhui YE / HKUST University] in [2025].
 
+import os
 import torch
 import transformers
 from typing import Optional, List
@@ -84,12 +85,15 @@ class _QWen_VL_Interface(nn.Module):
 
         qwenvl_config = config.framework.get("qwenvl", {})
         model_id = qwenvl_config.get("base_vlm", "Qwen/Qwen2.5-VL-3B-Instruct")
+        # Convert relative local paths to absolute so huggingface_hub validation passes
+        if model_id.startswith("./") or model_id.startswith("../"):
+            model_id = os.path.abspath(model_id)
         attn_implementation = qwenvl_config.get("attn_implementation", "sdpa")
 
         model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
             model_id,
             attn_implementation=attn_implementation,
-            torch_dtype="auto",
+            dtype=torch.bfloat16,
         )
         processor = AutoProcessor.from_pretrained(model_id)
         processor.tokenizer.padding_side = "left"
