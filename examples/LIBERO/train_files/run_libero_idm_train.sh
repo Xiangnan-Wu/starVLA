@@ -1,9 +1,4 @@
-#!/usr/bin/env bash
-# Training script for QwenIDM on LIBERO dataset.
-# Based on run_libero_train.sh; key differences:
-#   - Framework_name=QwenIDM
-#   - Uses starvla_idm.yaml (includes future_obs_horizon for IDM visual prediction)
-#   - No VLM co-training (pure VLA-only loss)
+
 
 export NCCL_SOCKET_IFNAME=bond0
 export NCCL_IB_HCA=mlx5_2,mlx5_3
@@ -15,13 +10,14 @@ export NCCL_SOCKET_TIMEOUT_MS=360000
 ###########################################################################################
 # === Please modify the following paths according to your environment ===
 Framework_name=QwenIDM
+freeze_module_list=''
 base_vlm=playground/Pretrained_models/Qwen3-VL-4B-Instruct
 config_yaml=./starVLA/config/training/starvla_idm.yaml
 libero_data_root=playground/Datasets/LEROBOT_LIBERO_DATA
 data_mix=libero_all        # Options: libero_all | libero_goal | libero_spatial | libero_object
-future_obs_horizon=4       # Steps into the future for visual prediction (IDM key param)
+future_obs_horizon=10      # Steps into the future for visual prediction (IDM key param)
 run_root_dir=./results/Checkpoints
-run_id=libero_qwen_idm
+run_id=libero_qwen_idm_0420
 # === End of environment variable configuration ===
 ###########################################################################################
 
@@ -41,14 +37,14 @@ accelerate launch \
   --datasets.vla_data.future_obs_horizon ${future_obs_horizon} \
   --datasets.vla_data.per_device_batch_size 8 \
   --trainer.vla_data.video_backend torchvision_av \
-  --trainer.max_train_steps 80000 \
+  --trainer.max_train_steps 300000 \
   --trainer.save_interval 10000 \
   --trainer.logging_frequency 100 \
   --trainer.eval_interval 100 \
   --run_root_dir ${run_root_dir} \
   --run_id ${run_id} \
   --wandb_project starVLA_Libero_IDM \
-  --wandb_entity your_wandb_entity
+  --wandb_entity xiangnanwu-cs
   # --is_debug True
 
 

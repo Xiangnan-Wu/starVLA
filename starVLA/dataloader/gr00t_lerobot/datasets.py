@@ -1362,12 +1362,23 @@ class LeRobotSingleDataset(Dataset):
         trajectory_id, base_index = self.all_steps[index]
         raw_data = self.get_step_data(trajectory_id, base_index)
         data = self.transforms(raw_data)
-        return self._pack_sample(data)
+        return self._pack_sample(data, trajectory_id=trajectory_id, base_index=base_index)
 
-    def _pack_sample(self, data: dict) -> dict:
+    def _pack_sample(self, data: dict, trajectory_id=None, base_index=None) -> dict:
         """Pack transformed modality data into training sample format."""
         all_images = []
         all_future_images = []
+        is_future_padded = False
+
+        if trajectory_id is not None and base_index is not None:
+            traj_idx = self.get_trajectory_index(trajectory_id)
+            traj_len = self.trajectory_lengths[traj_idx]
+            for video_key in self.modality_keys["video"]:
+                deltas = self.delta_indices.get(video_key, np.array([0]))
+                if len(deltas) > 1 and base_index + int(deltas[-1]) >= traj_len:
+                    is_future_padded = True
+                    break
+
         for video_key in self.modality_keys["video"]:
             image = data[video_key][0]
             image = Image.fromarray(image).resize((224, 224))
@@ -1394,6 +1405,7 @@ class LeRobotSingleDataset(Dataset):
 
         if all_future_images:
             sample["future_image"] = all_future_images
+            sample["is_future_padded"] = is_future_padded
 
         if self.data_cfg is not None and self.data_cfg.get("include_state", False) not in ["False", False]:
             state = []
@@ -2369,7 +2381,7 @@ class LeRobotMixtureDataset(Dataset):
                     
                 raw_data = dataset.get_step_data(trajectory_id, step)    
                 data = dataset.transforms(raw_data)
-                sample = dataset._pack_sample(data)
+                sample = dataset._pack_sample(data, trajectory_id=trajectory_id, base_index=step)
                 sample["robot_tag"] = dataset.tag
                 return sample
                 

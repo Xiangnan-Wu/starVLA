@@ -223,6 +223,7 @@ class Qwen_IDM(baseframework):
         instructions = [ex["lang"] for ex in examples]
         actions = [ex["action"] for ex in examples]
         state = [ex["state"] for ex in examples] if "state" in examples[0] else None
+        future_padded_flags = [ex.get("is_future_padded", False) for ex in examples]
 
         # ---- Step 1: Build VLM inputs for current observation ----
         qwen_inputs = self.qwen_vl_interface.build_qwenvl_inputs(
@@ -281,12 +282,20 @@ class Qwen_IDM(baseframework):
             # ---- Step 6: Encode future image through ViT only ----
             z_future_pooled = self._encode_future_images(future_images)  # (B, D)
 
-        # ---- Step 7: Visual prediction loss ----
+        # ---- Step 7: Visual prediction loss (skip samples with clamped future) ----
         with torch.autocast("cuda", dtype=torch.float32):
-            visual_pred_loss = F.mse_loss(
-                z_hat_future_pooled.float(),
-                z_future_pooled.detach().float(),
+            valid_future_mask = torch.tensor(
+                [not f for f in future_padded_flags],
+                dtype=torch.bool,
+                device=z_hat_future_pooled.device,
             )
+            if valid_future_mask.any():
+                visual_pred_loss = F.mse_loss(
+                    z_hat_future_pooled[valid_future_mask].float(),
+                    z_future_pooled[valid_future_mask].detach().float(),
+                )
+            else:
+                visual_pred_loss = torch.tensor(0.0, device=z_hat_future_pooled.device)
 
         # ---- Step 8: Action expert (inverse dynamics) ----
         with torch.autocast("cuda", dtype=torch.float32):

@@ -6,7 +6,7 @@ set -euo pipefail
 # or
 #   bash examples/LIBERO/data_preparation.sh /path/to/dir
 
-DEST="${DEST:-${1:-}}"
+DEST="/DATA/disk1/wxn/starVLA/playground/Datasets"
 if [[ -z "${DEST}" ]]; then
   echo "ERROR: DEST is not set."
   echo "  export DEST=/path/to/dir && bash examples/LIBERO/data_preparation.sh"
@@ -17,7 +17,7 @@ fi
 CUR="$(pwd)"
 mkdir -p "$DEST"
 
-python -m pip install -U "huggingface-hub==0.35.3"
+# python -m pip install -U "huggingface-hub==0.35.3"
 
 for repo in \
   IPEC-COMMUNITY/libero_spatial_no_noops_1.0.0_lerobot \

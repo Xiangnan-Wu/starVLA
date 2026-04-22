@@ -33,7 +33,6 @@ logger = initialize_overwatch(__name__)
 
 # PreTrainedModel, AutoModel, PretrainedConfig,  are so good, find sometime to study them
 # TODO @JinhuiYE find sometime to merge yaml config with transformer config
-
 class baseframework(PreTrainedModel):
     """
     Lightweight base class for higher-level VLA model assemblies.
